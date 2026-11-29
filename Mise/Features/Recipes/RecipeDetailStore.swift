@@ -18,6 +18,33 @@ final class RecipeDetailStore {
         self.recipes = recipes
     }
 
+    static let standbyTag = "standby"
+
+    static func isStandby(_ recipe: Recipe) -> Bool {
+        recipe.tags.contains { $0.caseInsensitiveCompare(standbyTag) == .orderedSame }
+    }
+
+    /// Puts a recipe in the block at the top of the library, or takes it out.
+    ///
+    /// Tags are read-only everywhere else in the app, so without this the
+    /// standbys are frozen at the twenty that arrived with the seed install.
+    /// Twenty recipes is about four weeks for a household of four, which
+    /// means a screen that is excellent in week one and stale by Christmas.
+    func toggleStandby(_ recipe: Recipe) {
+        do {
+            if Self.isStandby(recipe) {
+                recipe.tags.removeAll { $0.caseInsensitiveCompare(Self.standbyTag) == .orderedSame }
+            } else {
+                recipe.tags.append(Self.standbyTag)
+            }
+            recipe.updatedAt = .now
+            try recipes.save()
+            problem = nil
+        } catch {
+            problem = "That could not be saved. \(error)"
+        }
+    }
+
     /// Hearts a recipe, from the screen that is open when somebody decides.
     ///
     /// The list has had a swipe for this since the beginning and the detail

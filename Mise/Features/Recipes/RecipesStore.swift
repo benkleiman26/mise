@@ -9,14 +9,14 @@ import Foundation
 @Observable
 final class RecipesStore {
     enum Sort: String, CaseIterable, Identifiable {
-        case title, quickest, mostCooked, recentlyAdded
+        case standbysFirst, title, quickest, recentlyAdded
         var id: String { rawValue }
 
         var label: String {
             switch self {
             case .title: "A to Z"
             case .quickest: "Quickest first"
-            case .mostCooked: "Cooked most"
+            case .standbysFirst: "Standbys first"
             case .recentlyAdded: "Added recently"
             }
         }
@@ -38,7 +38,6 @@ final class RecipesStore {
     var selectedTags: Set<String> = []
     var selectedKinds: Set<DishType> = []
     var onlyFavourites = false
-    var onlyCooked = false
     /// The standbys, as their own control rather than one collection among
     /// forty. They answer a different question from the rest of the library:
     /// not what kind of dish this is, but whether it is one of the handful
@@ -46,13 +45,85 @@ final class RecipesStore {
     /// order. See STANDBYS.md.
     var onlyStandbys = false
     var timeLimit: TimeLimit?
-    var sort: Sort = .title
+    var sort: Sort = .standbysFirst
 
     init(recipes: any RecipeRepository) {
         self.recipes = recipes
     }
 
     static let standbyTag = "standby"
+
+    /// The tiers within the standbys, in the order a tired person wants them:
+    /// what needs no cooking, what comes off the shelf alone, what is already
+    /// cooked and waiting, and what Sunday was for.
+    ///
+    /// The order matters more than it looks. Five of the twenty standbys are
+    /// not dinners, they are the Sunday prep components from STANDBYS.md, and
+    /// sorting the block alphabetically puts A Pot of Grains, A Pot of White
+    /// Beans and A Sheet Pan of Roasted Vegetables at the top of the app. At
+    /// 6pm the first thing on the screen would be a pot of beans.
+    static let standbyTiers = ["assemble", "pantry", "make ahead", "prep"]
+
+    static func tier(of recipe: Recipe) -> String? {
+        recipe.tags.first { tag in
+            standbyTiers.contains { $0.caseInsensitiveCompare(tag) == .orderedSame }
+        }?.lowercased()
+    }
+
+    /// Where a recipe sits in the standby order, or past the end if it is not
+    /// a standby at all.
+    static func tierIndex(of recipe: Recipe) -> Int {
+        guard let tier = tier(of: recipe),
+              let index = standbyTiers.firstIndex(of: tier)
+        else { return standbyTiers.count }
+        return index
+    }
+
+    static func isStandby(_ recipe: Recipe) -> Bool {
+        recipe.tags.contains { $0.caseInsensitiveCompare(standbyTag) == .orderedSame }
+    }
+
+    /// The browse screen: a named block of standbys, then the rest.
+    ///
+    /// Only when nothing is typed and nothing is filtered. The moment either
+    /// happens this is one unnamed section of `visible`, which is the screen
+    /// exactly as it was, with its relevance ranking and its count line and
+    /// its Clear button. The new code runs in one state.
+    var sections: [(title: String?, recipes: [Recipe])] {
+        let shown = visible
+        guard sort == .standbysFirst, query.isEmpty, !hasFilters else {
+            return [(nil, shown)]
+        }
+        let standbys = shown.filter(Self.isStandby).sorted { left, right in
+            let a = Self.tierIndex(of: left)
+            let b = Self.tierIndex(of: right)
+            if a != b { return a < b }
+            return left.title.localizedCaseInsensitiveCompare(right.title) == .orderedAscending
+        }
+        let rest = shown.filter { !Self.isStandby($0) }
+        guard !standbys.isEmpty else { return [(nil, rest)] }
+        return [("Standbys", standbys), ("Everything else", rest)]
+    }
+
+    /// Adds or removes the standby tag.
+    ///
+    /// Tags are read-only everywhere else in the app, so without this the
+    /// block at the top of the library is frozen at whatever arrived with the
+    /// seed. Twenty recipes is about four weeks for a household of four.
+    func toggleStandby(_ recipe: Recipe) {
+        do {
+            if Self.isStandby(recipe) {
+                recipe.tags.removeAll { $0.caseInsensitiveCompare(Self.standbyTag) == .orderedSame }
+            } else {
+                recipe.tags.append(Self.standbyTag)
+            }
+            recipe.updatedAt = .now
+            try recipes.save()
+            load()
+        } catch {
+            loadProblem = "That could not be saved. \(error)"
+        }
+    }
 
     /// What is currently narrowing the list, in words.
     ///
@@ -63,7 +134,6 @@ final class RecipesStore {
         var parts: [String] = []
         if onlyStandbys { parts.append("Standbys") }
         if onlyFavourites { parts.append("Favorites") }
-        if onlyCooked { parts.append("Cooked before") }
         if let limit = timeLimit { parts.append(limit.label.lowercased()) }
         parts.append(contentsOf: selectedKinds
             .map(\.displayName)
@@ -76,13 +146,12 @@ final class RecipesStore {
     var filterCount: Int {
         var n = selectedKinds.count + selectedTags.count
         if onlyFavourites { n += 1 }
-        if onlyCooked { n += 1 }
         if timeLimit != nil { n += 1 }
         return n
     }
 
     var hasFilters: Bool {
-        !selectedTags.isEmpty || !selectedKinds.isEmpty || onlyFavourites || onlyCooked
+        !selectedTags.isEmpty || !selectedKinds.isEmpty || onlyFavourites
             || onlyStandbys || timeLimit != nil
     }
 
@@ -90,7 +159,6 @@ final class RecipesStore {
         selectedTags = []
         selectedKinds = []
         onlyFavourites = false
-        onlyCooked = false
         onlyStandbys = false
         timeLimit = nil
     }
@@ -136,7 +204,6 @@ final class RecipesStore {
 
         let filtered = items.filter { recipe in
             if onlyFavourites, !recipe.isFavorite { return false }
-            if onlyCooked, recipe.timesCooked == 0 { return false }
             if onlyStandbys, !recipe.tags.contains(where: { $0.caseInsensitiveCompare(Self.standbyTag) == .orderedSame }) {
                 return false
             }
@@ -231,9 +298,15 @@ final class RecipesStore {
                 if a != b { return a < b }
                 return left.title.localizedCaseInsensitiveCompare(right.title) == .orderedAscending
             }
-        case .mostCooked:
+        case .standbysFirst:
+            // Inside the browse sections this never runs: `sections` orders
+            // the standby block by tier itself. It is here so that choosing
+            // the default sort while a search or a filter is on still means
+            // something, and what it means is the same idea flattened.
             return { left, right in
-                if left.timesCooked != right.timesCooked { return left.timesCooked > right.timesCooked }
+                let a = Self.tierIndex(of: left)
+                let b = Self.tierIndex(of: right)
+                if a != b { return a < b }
                 return left.title.localizedCaseInsensitiveCompare(right.title) == .orderedAscending
             }
         case .recentlyAdded:

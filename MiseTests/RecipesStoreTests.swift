@@ -103,15 +103,15 @@ final class RecipesStoreTests: XCTestCase {
         XCTAssertEqual(store.visible.map(\.title), ["Both"], "a second tap means narrow")
     }
 
-    func testFavouritesAndCookedStack() {
-        add("Loved and made", favourite: true, cooked: 3)
+    func testFavouritesAndATagStack() {
+        add("Loved and tagged", favourite: true, tags: ["Weeknights"])
         add("Loved only", favourite: true)
-        add("Made only", cooked: 1)
+        add("Tagged only", tags: ["Weeknights"])
         store.load()
 
         store.onlyFavourites = true
-        store.onlyCooked = true
-        XCTAssertEqual(store.visible.map(\.title), ["Loved and made"])
+        store.selectedTags = ["Weeknights"]
+        XCTAssertEqual(store.visible.map(\.title), ["Loved and tagged"])
     }
 
     func testFiltersAndSearchApplyTogether() {
@@ -172,14 +172,73 @@ final class RecipesStoreTests: XCTestCase {
                        "zero minutes means not recorded, not instant")
     }
 
-    func testMostCookedThenAlphabetical() {
-        add("Beta", cooked: 5)
-        add("Alpha", cooked: 5)
-        add("Never")
+    // MARK: - Standbys first
+
+    /// Five of the twenty standbys are Sunday prep rather than dinners, and
+    /// alphabetically they come first: A Pot of Grains, A Pot of White Beans,
+    /// A Sheet Pan of Roasted Vegetables. The tier decides the order so that
+    /// the top of the app at 6pm is food rather than a pot of beans.
+    func testTheStandbyBlockIsOrderedByTierNotTitle() {
+        add("A Pot of Grains", tags: ["standby", "prep"])
+        add("Zucchini Abendbrot", tags: ["standby", "assemble"])
+        add("Middle Pantry Pasta", tags: ["standby", "pantry"])
         store.load()
 
-        store.sort = .mostCooked
-        XCTAssertEqual(store.visible.map(\.title), ["Alpha", "Beta", "Never"])
+        let block = store.sections.first
+        XCTAssertEqual(block?.title, "Standbys")
+        XCTAssertEqual(
+            block?.recipes.map(\.title),
+            ["Zucchini Abendbrot", "Middle Pantry Pasta", "A Pot of Grains"],
+            "assemble, then pantry, then prep, whatever the titles say"
+        )
+    }
+
+    func testEverythingElseFollowsTheStandbys() {
+        add("Standby One", tags: ["standby", "assemble"])
+        add("Ordinary Recipe")
+        store.load()
+
+        XCTAssertEqual(store.sections.map(\.title), ["Standbys", "Everything else"])
+        XCTAssertEqual(store.sections.last?.recipes.map(\.title), ["Ordinary Recipe"])
+    }
+
+    /// The new code runs in one state. Search or filter and the screen is
+    /// exactly what it was.
+    func testSearchingCollapsesToOneUnnamedSection() {
+        add("Standby One", tags: ["standby", "assemble"])
+        add("Ordinary Recipe")
+        store.load()
+
+        store.query = "recipe"
+        XCTAssertEqual(store.sections.count, 1)
+        XCTAssertNil(store.sections.first?.title)
+        XCTAssertEqual(store.sections.first?.recipes.map(\.title), ["Ordinary Recipe"])
+    }
+
+    func testALibraryWithNoStandbysGetsNoHeadings() {
+        add("Alpha")
+        add("Beta")
+        store.load()
+
+        XCTAssertEqual(store.sections.count, 1)
+        XCTAssertNil(store.sections.first?.title)
+    }
+
+    func testTaggingAStandbyMovesItToTheTop() throws {
+        let recipe = add("Late Addition")
+        add("Already There", tags: ["standby", "pantry"])
+        store.load()
+        XCTAssertEqual(store.sections.first?.recipes.map(\.title), ["Already There"])
+
+        store.toggleStandby(recipe)
+        XCTAssertTrue(try XCTUnwrap(repository.find(id: recipe.id)).tags.contains("standby"))
+        XCTAssertEqual(
+            store.sections.first?.recipes.map(\.title).sorted(),
+            ["Already There", "Late Addition"]
+        )
+
+        store.toggleStandby(recipe)
+        XCTAssertFalse(try XCTUnwrap(repository.find(id: recipe.id)).tags.contains("standby"))
     }
 
     // MARK: - Favouriting

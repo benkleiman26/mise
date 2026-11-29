@@ -69,47 +69,52 @@ struct RecipesView: View {
         let shown = store.visible
 
         List {
-            Section {
-                if let problem = store.loadProblem {
-                    Text(problem).font(.footnote).foregroundStyle(.secondary)
-                }
+            if let problem = store.loadProblem {
+                Text(problem).font(.footnote).foregroundStyle(.secondary)
+            }
 
-                if shown.isEmpty {
-                    emptyResult(store)
-                }
+            if shown.isEmpty {
+                Section { emptyResult(store) }
+            }
 
-                ForEach(shown, id: \.id) { recipe in
-                    NavigationLink {
-                        RecipeDetailView(recipe: recipe, onAdd: { add(recipe, servings: $0) })
-                    } label: {
-                        row(recipe)
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button {
-                            add(recipe)
+            // Named blocks, not one alphabet.
+            //
+            // A to Z was never the wrong sort, it was the wrong scope.
+            // Alphabetical across 356 recipes is a haystack. The store
+            // decides what the blocks are and collapses to a single unnamed
+            // one the moment anything is typed or filtered, so everything
+            // below here is the screen as it was.
+            ForEach(store.sections, id: \.title) { section in
+                Section {
+                    ForEach(section.recipes, id: \.id) { recipe in
+                        NavigationLink {
+                            RecipeDetailView(recipe: recipe, onAdd: { add(recipe, servings: $0) })
                         } label: {
-                            Label("Add to week", systemImage: "plus")
+                            row(recipe)
                         }
-                        .tint(.accentColor)
-                    }
-                    .swipeActions(edge: .leading) {
-                        Button {
-                            store.toggleFavourite(recipe)
-                        } label: {
-                            Label("Favorite", systemImage: recipe.isFavorite ? "heart.slash" : "heart")
+                        .swipeActions(edge: .trailing) {
+                            Button {
+                                add(recipe)
+                            } label: {
+                                Label("Add to week", systemImage: "plus")
+                            }
+                            .tint(.accentColor)
                         }
-                        .tint(.pink)
+                        .swipeActions(edge: .leading) {
+                            Button {
+                                store.toggleFavourite(recipe)
+                            } label: {
+                                Label("Favorite", systemImage: recipe.isFavorite ? "heart.slash" : "heart")
+                            }
+                            .tint(.pink)
+                        }
                     }
+                } header: {
+                    if let title = section.title { Text(title) }
                 }
             }
         }
-        // Pinned above the list rather than scrolling as a row inside it.
-        //
-        // As its own section it cost the gap between two sections plus the
-        // second one's header, which came to most of a thumbnail of empty
-        // screen between the controls and the first recipe. Here it costs what
-        // it occupies, and it stays put while four hundred recipes scroll
-        // past, which is what a control bar is for.
+
         .safeAreaInset(edge: .top, spacing: 0) {
             filterBar(store, showing: shown.count, of: store.items.count)
         }
@@ -155,9 +160,19 @@ struct RecipesView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                 }
-                Text(recipe.summaryLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(recipe.summaryLine)
+                    // The tier, when there is one. This is what makes the
+                    // order inside the standby block read as deliberate
+                    // rather than broken: without it, a list that is not
+                    // alphabetical and not timed looks like a bug.
+                    if let tier = RecipesStore.tier(of: recipe) {
+                        Text("· \(tier)")
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 2)
@@ -268,7 +283,6 @@ struct RecipesView: View {
             List {
                 Section {
                     toggleRow("Favorites", on: store.onlyFavourites) { store.onlyFavourites.toggle() }
-                    toggleRow("Cooked before", on: store.onlyCooked) { store.onlyCooked.toggle() }
                 }
 
                 Section {

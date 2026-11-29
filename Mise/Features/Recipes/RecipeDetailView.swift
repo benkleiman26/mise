@@ -109,6 +109,16 @@ struct RecipeDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    store?.toggleStandby(recipe)
+                } label: {
+                    Label(
+                        RecipeDetailStore.isStandby(recipe) ? "Remove from standbys" : "Add to standbys",
+                        systemImage: RecipeDetailStore.isStandby(recipe) ? "bolt.fill" : "bolt"
+                    )
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
                     store?.toggleFavourite(recipe)
                 } label: {
                     Label(

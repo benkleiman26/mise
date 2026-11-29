@@ -106,7 +106,13 @@ final class GroceryListStoreTests: XCTestCase {
         return recipe
     }
 
-    private func plan(_ meals: [(Recipe, Int)], weekStart: Date = PlanStore.currentWeekStart) {
+    /// The week is a parameter rather than a default argument because a default
+    /// argument expression is always nonisolated in Swift 5 mode, whatever the
+    /// isolation of the thing it is attached to, and `PlanStore` is
+    /// `@MainActor`. SE-0411 would let it inherit the enclosing isolation and
+    /// is Swift 6 only.
+    private func plan(_ meals: [(Recipe, Int)], weekStart: Date? = nil) {
+        let weekStart = weekStart ?? PlanStore.currentWeekStart
         let plan = MealPlan(
             id: StableID.mealPlan(householdID: householdID, weekStartDate: weekStart),
             householdID: householdID,

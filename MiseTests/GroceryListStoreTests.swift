@@ -54,7 +54,11 @@ final class GroceryListStoreTests: XCTestCase {
     }
 
     private func makeStore(lists replacement: (any GroceryListRepository)? = nil) -> GroceryListStore {
-        let listRepository: any GroceryListRepository = replacement ?? lists
+        // Written out rather than with `??`, which here would have to unwrap an
+        // implicitly unwrapped optional and erase it to an existential in one
+        // step. It probably compiles. This definitely does.
+        var listRepository: any GroceryListRepository = lists
+        if let replacement { listRepository = replacement }
         return GroceryListStore(
             lists: listRepository,
             plans: plans,
@@ -81,7 +85,10 @@ final class GroceryListStoreTests: XCTestCase {
     /// A recipe whose ingredients all resolve, so a short list in a test means
     /// the wiring is wrong rather than the matcher.
     @discardableResult
-    private func recipe(_ title: String, ingredients: [(String, Double, Unit)]) -> Recipe {
+    /// `Mise.Unit` spelled out, as everywhere else in the tests. XCTest brings
+    /// in Foundation, which has a `Unit` of its own, so the bare name is
+    /// ambiguous and every `.count` and `.lb` below fails to infer its base.
+    private func recipe(_ title: String, ingredients: [(String, Double, Mise.Unit)]) -> Recipe {
         let recipe = Recipe(
             householdID: householdID,
             title: title,

@@ -66,6 +66,29 @@ final class GroceryListStore {
 
     var isEmpty: Bool { sections.isEmpty }
 
+    /// Whether this week has any meals on it.
+    ///
+    /// The two buttons that make a list are disabled when it does not. The
+    /// honest answer to "make the list" with nothing planned is that there is
+    /// nothing to make it from, and a disabled button says so before the tap
+    /// instead of after it.
+    ///
+    /// Only the plan is read, not the library, because this is evaluated on
+    /// every render and the library is hundreds of recipes. A meal pointing at
+    /// a recipe this phone has not got still counts as a planned meal here,
+    /// which is the right answer for whether the button should work.
+    ///
+    /// A failed read answers yes, so that a database that cannot be read looks
+    /// like a database that cannot be read rather than like an empty week.
+    /// `regenerate()` then reports the real error.
+    var hasPlannedMeals: Bool {
+        guard let all = try? plans.all() else { return true }
+        let weekStart = PlanStore.currentWeekStart
+        return all.contains {
+            Calendar.current.isDate($0.weekStartDate, inSameDayAs: weekStart) && !$0.entries.isEmpty
+        }
+    }
+
     /// The meals a row came from, by title. Section 5.3: tap an item and see
     /// which meals need it, which is how a shopper decides whether to skip it.
     func meals(for item: GroceryItem) -> [String] {
@@ -90,7 +113,23 @@ final class GroceryListStore {
             show(list)
             problem = nil
         } catch {
+            // Every one of these, not just the rows.
+            //
+            // The catch used to clear `sections` and write a correct error
+            // string while leaving the three counters holding whatever the
+            // last good load put there, and the view picks its branch from
+            // exactly those. So a read failure rendered "Everything is ticked
+            // off. All 23 items, bought." and the error was rendered inside a
+            // branch that case can never reach.
+            //
+            // This is the mechanism behind a week of bugs found by noticing a
+            // wrong number in a shop. The screen could not say it had failed,
+            // so the only detector left was arithmetic.
             sections = []
+            hasList = false
+            remainingCount = 0
+            completedCount = 0
+            mealsWithoutIngredients = []
             problem = "The grocery list could not be read. \(error)"
         }
     }
@@ -101,6 +140,26 @@ final class GroceryListStore {
         do {
             let householdID = try self.householdID()
             let existing = try currentList()
+
+            // An empty week is not an instruction to empty the list.
+            //
+            // Nothing stopped this. With no meals planned the generator
+            // returns nothing, every row falls outside `kept`, and each one
+            // goes out through `lists.deleteItem`, which records a tombstone.
+            // A tombstone is not an absence, it is a decision: the other
+            // phone reads it as "this was taken off the list" and removes its
+            // own copy. So one tap on a Monday wipes a list somebody else is
+            // shopping from, on a phone that never saw the tap.
+            //
+            // And Monday is the ordinary case, not the unlucky one. The plan
+            // is keyed to the current week, so on the first day of a new week
+            // `planInputs()` is empty for everybody, every time.
+            guard try !planInputs().isEmpty else {
+                problem = "Nothing is planned for this week, so there is nothing to make a list from. "
+                    + "The list you have is untouched."
+                return
+            }
+
             let previous = existing?.orderedItems.map { draft($0) } ?? []
 
             let generated = try makeGenerator().generate(plan: try planInputs(), carryingOver: previous)

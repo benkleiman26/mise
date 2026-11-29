@@ -150,8 +150,7 @@ minute, or as soon as either of you opens the app.
 the top left, paste a URL from almost any recipe site.
 
 Plan the week on the Plan tab, then tap **Make the list**. It merges what the
-recipes share, sorts it by aisle, and leaves out whatever your pantry says you
-already have.
+recipes share and sorts it by aisle.
 
 **Two things worth knowing**
 

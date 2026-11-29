@@ -3,7 +3,7 @@
 A personal meal planning and grocery list app for iOS, built to replace Mealime.
 
 The loop: pick a handful of dinners for the week, turn them into one consolidated
-grocery list grouped by store section with the pantry subtracted, then cook each
+grocery list grouped by store section, then cook each
 meal from a step by step cook view.
 
 Full requirements live in the build spec, linked from `SPEC.md`. Decisions made while building are in

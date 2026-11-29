@@ -100,7 +100,12 @@ struct PantryView: View {
             Label("Nothing in the pantry yet", systemImage: "cabinet")
         } description: {
             Text(store.query.isEmpty
-                 ? "Track what you keep on hand and Mise leaves it off the grocery list, so salt and olive oil stop showing up every week."
+                 // Says what this does, which is nothing to the grocery list.
+                 // It used to promise that tracking something here kept it
+                 // off the list, and that promise is what cost a pasta
+                 // dinner its pasta. Whether this tab should exist at all is
+                 // an open question in AUDIT.md.
+                 ? "A record of what you keep on hand. It does not change the grocery list."
                  : "Nothing matches \"\(store.query)\".")
         } actions: {
             if store.query.isEmpty {

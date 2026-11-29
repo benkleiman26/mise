@@ -23,7 +23,28 @@ struct GroceryListView: View {
         NavigationStack {
             Group {
                 if let store, !store.isEmpty {
+                    // The problem goes inside, as a banner above the rows,
+                    // because a list that is still on screen is still worth
+                    // shopping from and the refusal says so in as many words.
                     list(store)
+                } else if let store, let problem = store.problem {
+                    // Ahead of the two empty states, not inside one of them.
+                    //
+                    // The error used to be rendered inside `list(store)`,
+                    // which only runs when there are rows to show, and a
+                    // failed read clears the rows. So the one message written
+                    // for the failure sat in the one branch the failure
+                    // cannot reach, and what the screen showed instead was
+                    // "Everything is ticked off", from counters the catch had
+                    // left untouched.
+                    ContentUnavailableView {
+                        Label("Something went wrong", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(problem)
+                    } actions: {
+                        Button("Try again") { store.load() }
+                            .buttonStyle(.borderedProminent)
+                    }
                 } else if let store, store.hasList, store.completedCount > 0 {
                     // Not the same as having no list, and saying so matters:
                     // offering "Make the list" to somebody who has just
@@ -42,10 +63,11 @@ struct GroceryListView: View {
                     ContentUnavailableView {
                         Label("No grocery list yet", systemImage: "checklist")
                     } description: {
-                        Text("Plan some meals, then tap Make the list. Mise merges what the recipes share, leaves out what is already in your pantry, and sorts the rest by aisle.")
+                        Text("Plan some meals, then tap Make the list. Mise merges what the recipes share and sorts it by aisle.")
                     } actions: {
                         Button("Make the list") { store?.regenerate() }
                             .buttonStyle(.borderedProminent)
+                            .disabled(!(store?.hasPlannedMeals ?? true))
                     }
                 }
             }
@@ -137,10 +159,13 @@ struct GroceryListView: View {
     @ViewBuilder
     private func list(_ store: GroceryListStore) -> some View {
         List {
+            // Loud enough to read. It was a grey footnote, which is how a
+            // list that refused to rebuild looked exactly like a list that
+            // had rebuilt.
             if let problem = store.problem {
-                Text(problem)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.subheadline)
+                    .foregroundStyle(.orange)
             }
 
             // A recipe with no ingredients recorded puts a meal on the week
@@ -179,8 +204,12 @@ struct GroceryListView: View {
                 } label: {
                     Label("Make the list again", systemImage: "arrow.clockwise")
                 }
+                .disabled(!store.hasPlannedMeals)
             } footer: {
-                Text("\(footerText(store)) Tap the right of a row to edit it or see which meals need it.")
+                Text(store.hasPlannedMeals
+                     ? "\(footerText(store)) Tap the right of a row to edit it or see which meals need it."
+                     : "Nothing is planned for this week yet, so there is nothing to make a list from. "
+                       + "Tap the right of a row to edit it or see which meals need it.")
             }
         }
     }

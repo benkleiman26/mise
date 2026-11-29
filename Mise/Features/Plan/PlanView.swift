@@ -97,26 +97,33 @@ struct PlanView: View {
 
             Section {
                 ForEach(store.entries) { entry in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(entry.recipe.title)
-                            .font(.headline)
-                        if let timing = entry.recipe.timingText {
-                            Text(timing)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                    HStack(alignment: .top, spacing: 12) {
+                        // The same picture the Recipes tab shows. A week is
+                        // read at a glance and five titles in a column are
+                        // five titles; five pictures are a week.
+                        RecipeThumbnail(recipe: entry.recipe, side: 48)
 
-                        // Section 1a: servings per meal, not one number for the
-                        // whole household.
-                        Stepper(
-                            "Serves \(entry.meal.servings)",
-                            value: Binding(
-                                get: { entry.meal.servings },
-                                set: { store.setServings($0, for: entry) }
-                            ),
-                            in: 1...12
-                        )
-                        .font(.subheadline)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(entry.recipe.title)
+                                .font(.headline)
+                            if let timing = entry.recipe.timingText {
+                                Text(timing)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            // Section 1a: servings per meal, not one number for
+                            // the whole household.
+                            Stepper(
+                                "Serves \(entry.meal.servings)",
+                                value: Binding(
+                                    get: { entry.meal.servings },
+                                    set: { store.setServings($0, for: entry) }
+                                ),
+                                in: 1...12
+                            )
+                            .font(.subheadline)
+                        }
                     }
                     .padding(.vertical, 2)
                 }

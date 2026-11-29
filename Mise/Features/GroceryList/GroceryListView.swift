@@ -180,69 +180,71 @@ struct GroceryListView: View {
                     Label("Make the list again", systemImage: "arrow.clockwise")
                 }
             } footer: {
-                Text("\(footerText(store)) Tap the arrow on an item to see which meals need it.")
+                Text("\(footerText(store)) Tap the right of a row to edit it or see which meals need it.")
             }
         }
     }
 
-    /// A tap target, not a `Button`: `contentShape` plus `onTapGesture` gives
-    /// the whole row the tap without a button's press styling, which on a
-    /// checklist row reads as a glitch rather than as feedback.
+    /// Two halves. The left one ticks, the right one opens.
     ///
-    /// This was written to fix a scrolling report that turned out to be how
-    /// the simulator was being driven. A `Button` here would have been fine.
+    /// It used to be a tap to tick and a long press to open, on the reasoning
+    /// that ticking happens fifty times in a shop and asking what a line is
+    /// for happens rarely. The reasoning was right and the gesture was wrong:
+    /// a long press has nothing on screen to say it exists, and a long press
+    /// that does not quite register is a tap, so every attempt to open an item
+    /// ticked it off instead. The owner reported exactly that, twice.
+    ///
+    /// A chevron was added and did not fix it, because the chevron is a
+    /// chevron-sized target in a row-sized gesture.
+    ///
+    /// So the row is split. The circle and the words tick it off, which is
+    /// still the whole left side and still the thing done fifty times. The
+    /// trailing strip, at least 72 points of it, opens the item. A child
+    /// view's tap wins over its parent's, so the two do not fight.
     private func row(_ item: GroceryItem, in store: GroceryListStore) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(item.isChecked ? Color.accentColor : .secondary)
-                .imageScale(.large)
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(item.isChecked ? Color.accentColor : .secondary)
+                    .imageScale(.large)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.displayName)
-                    .strikethrough(item.isChecked)
-                    .foregroundStyle(item.isChecked ? .secondary : .primary)
-                if let detail = amount(item) {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.displayName)
+                        .strikethrough(item.isChecked)
+                        .foregroundStyle(item.isChecked ? .secondary : .primary)
+                    if let detail = amount(item) {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+
+                Spacer(minLength: 8)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                // Animated, because the row is about to leave the list and a
+                // row that vanishes without moving reads as a glitch.
+                withAnimation { store.toggle(item) }
             }
 
-            Spacer()
-
-            if item.isManual {
-                Image(systemName: "hand.raised")
-                    .font(.caption)
+            HStack(spacing: 6) {
+                if item.isManual {
+                    Image(systemName: "hand.raised")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-
-            // Something to aim at.
-            //
-            // Ticking off is what a shopper does fifty times in a shop, so it
-            // keeps the whole row. Asking what a line is for is rarer, and it
-            // was on a long press, which is a gesture with nothing on the
-            // screen to say it exists: the answer to "which recipe needs
-            // this" was already in the app and nobody could find it. A child
-            // view's tap wins over its parent's, so this takes its own taps
-            // without stopping the row taking the rest.
-            Image(systemName: "chevron.right")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .padding(.vertical, 6)
-                .padding(.leading, 10)
-                .contentShape(Rectangle())
-                .onTapGesture { showing = item }
-                .accessibilityLabel("What needs \(item.displayName)")
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            // Animated, because the row is about to leave the list and a row
-            // that vanishes without moving reads as a glitch.
-            withAnimation { store.toggle(item) }
-        }
-        // Kept, because it is in the fingers of anybody who learned it.
-        .onLongPressGesture(minimumDuration: 0.35) {
-            showing = item
+            .padding(.vertical, 10)
+            .padding(.leading, 12)
+            .frame(minWidth: 72, alignment: .trailing)
+            .contentShape(Rectangle())
+            .onTapGesture { showing = item }
+            .accessibilityLabel("Edit \(item.displayName)")
+            .accessibilityHint("Shows which meals need it")
         }
     }
 

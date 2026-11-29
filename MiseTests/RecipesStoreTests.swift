@@ -104,7 +104,7 @@ final class RecipesStoreTests: XCTestCase {
     }
 
     func testFavouritesAndATagStack() {
-        add("Loved and tagged", favourite: true, tags: ["Weeknights"])
+        add("Loved and tagged", tags: ["Weeknights"], favourite: true)
         add("Loved only", favourite: true)
         add("Tagged only", tags: ["Weeknights"])
         store.load()

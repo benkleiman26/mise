@@ -60,18 +60,29 @@ change compiles.
 
 ```sh
 ./scripts/update.sh     # always first: parks Xcode's pbxproj churn, pulls, rebases
+./scripts/test.sh       # the only thing that compiles MiseTests
 ./scripts/release.sh    # tests, bumps the build number, archives, uploads
 ```
+
+`update.sh` only pulls, and Cmd+R builds the app target. Neither compiles the
+test target, so **a test file that does not build stays broken and silent**:
+one did, for two commits, and the error was an argument order in a helper. Any
+change to `MiseTests/` is unverified until `./scripts/test.sh` has run. It also
+exists because raw `xcodebuild test` prints the three thousand character
+swift-frontend command after each error, so the error itself scrolls away.
 
 `release.sh` raises the build number before it archives, so **every run burns a
 build number whether or not it finishes**. Run it once. Do not suggest it again
 in a later message without checking whether it has already run.
 
-Quick compile check without a device:
+Quick compile check of the app target without a device:
 
 ```sh
 xcodebuild build -scheme Mise -destination 'platform=iOS Simulator,name=iPhone 17e' -quiet
 ```
+
+That does not touch `MiseTests`. Use `./scripts/test.sh` for that, or
+`./scripts/test.sh GroceryList` for one class.
 
 ## Shape of the code
 

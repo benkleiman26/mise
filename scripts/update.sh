@@ -122,3 +122,7 @@ if [ "$REMAINING" != "0" ]; then
 fi
 
 say "Now rebuild in Xcode: Cmd+R"
+
+# Cmd+R builds the app target and not MiseTests, so a test file that does not
+# compile stays broken and silent. It did, for two commits.
+echo "  And ./scripts/test.sh, which is the only thing that compiles the tests."

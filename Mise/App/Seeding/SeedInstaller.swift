@@ -53,12 +53,45 @@ struct SeedInstaller {
     /// existed and reimporting them to pick it up would have been a poor trade
     /// for the owner. A recipe classified once is skipped from then on.
     private func classifyRecipes(report: inout SeedReport) throws {
-        for recipe in try recipes.all() where recipe.dishTypes.isEmpty {
-            let kinds = DishTypeClassifier.classify(recipe)
-            guard !kinds.isEmpty else { continue }
-            recipe.dishTypes = kinds.map(\.rawValue)
-            recipe.updatedAt = .now
-            report.recipesClassified += 1
+        // Read again, per recipe, when the rules are newer than the answer.
+        //
+        // The skip-what-is-answered rule is right on an ordinary launch and
+        // wrong the once. A recipe keeps the first answer it was ever given,
+        // so a rule that was wrong stays wrong forever: fixing the double
+        // counted sheet pan signs would have left all 59 of them filed as
+        // sheet pan dinners and spared only recipes imported afterwards. The
+        // screen about to be built on these labels would have been built on
+        // the old ones.
+        //
+        // The marker is on the recipe rather than on the device, for two
+        // reasons. A device key is a one way door: write it on a launch that
+        // saw a library of 65 because the first sync has not landed, and the
+        // 292 that arrive a minute later are never read. And `externalIDs`
+        // travels (SyncMapper.swift:178 and :605), so a recipe arriving from
+        // the other phone brings the version that classified it and is not
+        // read again for nothing.
+        //
+        // `updatedAt` is deliberately NOT stamped. The rules changing is not
+        // somebody editing a recipe, and claiming it is costs two things.
+        // Every relabelled recipe would go over the wire, and worse, the
+        // tombstone rule at SyncMapper.swift:733 keeps a recipe whose
+        // `updatedAt` is newer than the deletion, so a machine made relabel
+        // would resurrect recipes the other phone had deleted. There is
+        // nothing to send anyway: both phones run these rules and reach the
+        // same answer.
+        for recipe in try recipes.all() {
+            let seen = Int(recipe.externalIDs[Self.classifierVersionField] ?? "") ?? 0
+            guard seen < Self.classifierVersion || recipe.dishTypes.isEmpty else { continue }
+
+            let kinds = DishTypeClassifier.classify(recipe).map(\.rawValue)
+            recipe.externalIDs[Self.classifierVersionField] = String(Self.classifierVersion)
+
+            // Including to nothing. A label the rules no longer stand behind
+            // is the thing being fixed, so leaving it would be keeping the
+            // bug and paying for the pass.
+            guard kinds != recipe.dishTypes else { continue }
+            recipe.dishTypes = kinds
+            report.recipeKindsRewritten += 1
         }
     }
 
@@ -390,6 +423,23 @@ struct SeedInstaller {
 
     static let offeredStaplesKey = "mise.seed.offeredStaples"
 
+    /// Where a recipe records which version of the rules gave it its kinds.
+    /// A key in `externalIDs`, which is already a free form bag on the model
+    /// and already travels between phones.
+    static let classifierVersionField = "kindsVersion"
+
+    /// Raised when `DishTypeClassifier`'s rules change in a way that should
+    /// revisit recipes that already carry an answer.
+    ///
+    /// 2: separate supporting signs are counted as distinct stretches of the
+    /// method rather than summed across two overlapping lists. One mention of
+    /// a rimmed baking sheet no longer makes a sheet pan dinner.
+    ///
+    /// When hand correction arrives, a corrected recipe needs a marker this
+    /// pass respects, or the next raise will overwrite the correction. There
+    /// is nothing to lose today because there is no way to correct one yet.
+    static let classifierVersion = 2
+
     /// Perishable aisles are the ones whose contents have to be rebought.
     static func startingStatus(for aisle: Aisle) -> PantryStatus {
         switch aisle {
@@ -413,7 +463,11 @@ struct SeedReport: Sendable, Equatable {
     var pantryEntriesWithdrawn = 0
     /// Recipes that had no dish types and have been given them. Non-zero on
     /// the launch after the classifier lands or after an import, zero after.
-    var recipesClassified = 0
+    /// Recipes whose dish types the rules changed, including to none and
+    /// including a label replaced rather than added. It was `recipesClassified`
+    /// and counted only first answers, which stopped being true when the pass
+    /// learned to revisit and to remove.
+    var recipeKindsRewritten = 0
     var householdsInserted = 0
     var usersInserted = 0
     var preferencesInserted = 0

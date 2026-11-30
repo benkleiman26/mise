@@ -184,13 +184,83 @@ final class RecipesStore {
     var tags: [(name: String, count: Int)] {
         var counts: [String: Int] = [:]
         for recipe in items {
-            for tag in Set(recipe.tags.map { $0.trimmingCharacters(in: .whitespaces) }) where !tag.isEmpty {
+            // Deduped per recipe by `collections(of:)`, because two spellings
+            // that fold together must not count the same recipe twice.
+            for tag in Self.collections(of: recipe) {
                 counts[tag, default: 0] += 1
             }
         }
         return counts
             .map { (name: $0.key, count: $0.value) }
             .sorted { ($0.count, $1.name) > ($1.count, $0.name) }
+    }
+
+    /// Folder names that say where a recipe was filed rather than what it is.
+    ///
+    /// DECISIONS.md already ruled on this: "Some folder names describe a
+    /// status rather than a topic: Cooked Recipes, Recipe Box, Saved. Those
+    /// become the `cooked` flag or nothing at all, never a tag." The import
+    /// path never honoured it. The live library carries "Saved Recipes" on
+    /// 168 recipes of 170 that have any tag, "Main Course" on 145, "Dinner"
+    /// on 139 and "Recipes" on 43, so the four commonest answers to "how do
+    /// you think about your recipes" are no answer at all.
+    ///
+    /// Done at display time rather than by rewriting the rows. Rewriting
+    /// would stamp `updatedAt` on 170 recipes and send all of them over the
+    /// wire to buy exactly what this buys.
+    private static let notACollection: Set<String> = [
+        "saved recipes", "saved", "recipes", "recipe box", "box", "cooked recipes",
+        "cooked", "my recipes", "favorites", "favourites", "all recipes",
+        "uncategorized", "uncategorised", "imported",
+        // Meals rather than kinds. Every dinner is "dinner", and the Plan tab
+        // is where a meal gets its slot.
+        "main course", "main courses", "main", "mains", "dinner", "lunch",
+        "breakfast", "entree", "entrees", "side dish", "side dishes",
+        "appetizer", "appetizers", "appetiser", "appetisers", "brunch",
+    ]
+
+    /// This recipe's collections, folded and deduped, in the order its tags
+    /// were written. One function, because the filter sheet and the recipe
+    /// screen both say "Collections" and have to mean the same thing by it.
+    static func collections(of recipe: Recipe) -> [String] {
+        var seen: Set<String> = []
+        var names: [String] = []
+        for raw in recipe.tags {
+            guard let name = collection(from: raw), seen.insert(name).inserted else { continue }
+            names.append(name)
+        }
+        return names
+    }
+
+    /// The tag as a collection name, or nil when it is not one.
+    ///
+    /// DECISIONS.md: "Filler words are dropped too, so 'Easy Kid-Friendly
+    /// Recipes' becomes 'kid friendly'". That is why the library holds both
+    /// "Kid-Friendly" on 76 recipes and "Easy Kid-Friendly Recipes" on 70,
+    /// as two rows, when they are one collection.
+    static func collection(from raw: String) -> String? {
+        var text = raw.lowercased()
+        text = String(text.map { $0.isLetter || $0.isNumber ? $0 : " " })
+        var words = text.split(separator: " ").map(String.init)
+
+        // Leading and trailing filler only. "Easy Chicken" is filler plus a
+        // thing; "Chicken and Rice" is not two things with filler between.
+        let filler: Set<String> = ["easy", "quick", "simple", "best", "my", "our",
+                                   "all", "recipes", "recipe", "favorite", "favourite"]
+        while let first = words.first, filler.contains(first) { words.removeFirst() }
+        while let last = words.last, filler.contains(last) { words.removeLast() }
+
+        // Both forms are tested against the deny-list, because the filler
+        // strip runs first and eats the evidence. "recipe" is filler, so
+        // "Recipe Box" reached the guard as "box" and passed, and Recipe Box
+        // is one of exactly three names DECISIONS.md spells out as never a
+        // tag.
+        let whole = text.split(separator: " ").joined(separator: " ")
+        guard !notACollection.contains(whole) else { return nil }
+
+        let name = words.joined(separator: " ")
+        guard !name.isEmpty, !notACollection.contains(name) else { return nil }
+        return name
     }
 
     /// Every word typed has to appear somewhere in the recipe, rather than the
@@ -223,8 +293,23 @@ final class RecipesStore {
             if !selectedTags.isEmpty {
                 // Every chosen tag has to be on it. Narrowing is what a second
                 // tap means.
-                let own = Set(recipe.tags.map { $0.lowercased() })
-                guard selectedTags.allSatisfy({ own.contains($0.lowercased()) }) else { return false }
+                //
+                // Both sides folded, the same way the list of collections is
+                // built, or the two disagree: the row would read "kid
+                // friendly" while the recipe carries "Kid-Friendly", and
+                // tapping the row would empty the screen. It is also what
+                // makes one tap find both the 76 recipes tagged
+                // "Kid-Friendly" and the 70 tagged "Easy Kid-Friendly
+                // Recipes", which are one collection written twice. A
+                // selection that folds to nothing, meaning a name the cull
+                // rejects, matches nothing rather than quietly widening the
+                // result.
+                let own = Set(Self.collections(of: recipe))
+                let wanted = selectedTags.map(Self.collection(from:))
+                guard wanted.allSatisfy({ name in
+                    guard let name else { return false }
+                    return own.contains(name)
+                }) else { return false }
             }
             return true
         }

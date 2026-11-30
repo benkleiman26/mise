@@ -49,14 +49,14 @@ final class SeedInstallerTests: XCTestCase {
         return UserDefaults(suiteName: name) ?? .standard
     }
 
-    private func makeInstaller() -> SeedInstaller {
+    private func makeInstaller(defaults: UserDefaults? = nil) -> SeedInstaller {
         SeedInstaller(
             households: households,
             users: users,
             canonicalItems: canonicalItems,
             recipes: recipes,
             pantry: pantry,
-            defaults: freshDefaults()
+            defaults: defaults ?? freshDefaults()
         )
     }
 
@@ -404,5 +404,106 @@ final class SeedInstallerTests: XCTestCase {
 
         XCTAssertEqual(try pantry.count(), before,
                        "it is not in the catalog, so seeding has no opinion about it")
+    }
+
+    // MARK: - Rules that change after the answers were given
+
+    /// An ordinary launch leaves a settled answer alone, which is the whole
+    /// reason 427 recipes were not reclassified when the classifier arrived.
+    func testAnOrdinaryLaunchDoesNotRevisitAnAnswer() throws {
+        try makeInstaller().install(catalog)
+
+        let recipe = try XCTUnwrap(try recipes.all().first { !$0.dishTypes.isEmpty })
+        recipe.dishTypes = ["somethingNobodyComputes"]
+        try recipes.save()
+
+        try makeInstaller().install(catalog)
+
+        XCTAssertEqual(recipe.dishTypes, ["somethingNobodyComputes"],
+                       "a settled answer was read again for no reason")
+    }
+
+    /// And a recipe whose answer predates these rules is read again. Without
+    /// this the sheet pan fix would have reached only recipes imported after
+    /// it shipped, and the 59 already filed wrongly would have stayed wrong.
+    func testAnAnswerFromOlderRulesIsReadAgain() throws {
+        try makeInstaller().install(catalog)
+
+        let recipe = try XCTUnwrap(try recipes.all().first { !$0.dishTypes.isEmpty })
+        let right = recipe.dishTypes
+        recipe.dishTypes = ["somethingNobodyComputes"]
+        recipe.externalIDs[SeedInstaller.classifierVersionField] = "1"
+        try recipes.save()
+
+        let after = try makeInstaller().install(catalog)
+
+        XCTAssertEqual(recipe.dishTypes, right, "the stale answer survived the pass")
+        XCTAssertGreaterThan(after.recipeKindsRewritten, 0)
+    }
+
+    /// The marker is on the recipe, not on the device, so a recipe that
+    /// arrives after the pass has already run is still read once. A device
+    /// key would have been a one way door: a phone that seeds before its
+    /// first sync sees 65 recipes, records that it is done, and never looks
+    /// at the 292 that land a minute later.
+    func testARecipeThatArrivesLaterIsStillRead() throws {
+        try makeInstaller().install(catalog)
+
+        let late = Recipe(
+            householdID: try XCTUnwrap(try households.all().first).id,
+            title: "Lemon Garlic Butter Pasta",
+            sourceType: .imported,
+            baseServings: 4
+        )
+        recipes.insert(late)
+        try recipes.save()
+
+        try makeInstaller().install(catalog)
+
+        XCTAssertEqual(late.dishTypes, ["pasta"], "a recipe that arrived after the pass was never read")
+    }
+
+    /// The pass has to be able to take a label away, not only add one. A
+    /// recipe the rules no longer stand behind is exactly what is being
+    /// fixed, so leaving its label would be keeping the bug and paying for
+    /// the pass.
+    func testThePassCanTakeAKindAway() throws {
+        try makeInstaller().install(catalog)
+
+        let recipe = Recipe(
+            householdID: try XCTUnwrap(try households.all().first).id,
+            title: "Zzz",
+            sourceType: .manual,
+            baseServings: 2
+        )
+        recipe.dishTypes = ["pasta"]
+        recipes.insert(recipe)
+        try recipes.save()
+        XCTAssertTrue(DishTypeClassifier.classify(recipe).isEmpty,
+                      "this test needs a recipe the rules say nothing about")
+
+        try makeInstaller().install(catalog)
+
+        XCTAssertTrue(recipe.dishTypes.isEmpty, "a label the rules do not stand behind survived")
+    }
+
+    /// The rules changing is not somebody editing a recipe, and saying it is
+    /// costs more than bandwidth. SyncMapper keeps a recipe whose `updatedAt`
+    /// is newer than a deletion, so a machine made relabel that claimed an
+    /// edit would resurrect recipes the other phone had deleted.
+    func testRelabellingDoesNotClaimAnEdit() throws {
+        try makeInstaller().install(catalog)
+
+        let recipe = try XCTUnwrap(try recipes.all().first { !$0.dishTypes.isEmpty })
+        recipe.dishTypes = ["somethingNobodyComputes"]
+        recipe.externalIDs[SeedInstaller.classifierVersionField] = "1"
+        try recipes.save()
+        let before = recipe.updatedAt
+
+        try makeInstaller().install(catalog)
+
+        XCTAssertNotEqual(recipe.dishTypes, ["somethingNobodyComputes"], "the pass did not run")
+        XCTAssertEqual(recipe.updatedAt, before,
+                       "the pass claimed an edit, which outranks the other phone's tombstone")
     }
 }

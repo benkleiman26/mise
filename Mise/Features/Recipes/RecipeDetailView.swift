@@ -64,8 +64,14 @@ struct RecipeDetailView: View {
                 if !recipe.kinds.isEmpty {
                     LabeledContent("Kind", value: recipe.kinds.map(\.displayName).joined(separator: ", "))
                 }
-                if !recipe.tags.isEmpty {
-                    LabeledContent("Collections", value: recipe.tags.joined(separator: ", "))
+                // The same fold the filter sheet uses, because both say
+                // "Collections" and they have to mean the same thing. Raw,
+                // this row told the owner his recipe was in "Saved Recipes,
+                // Main Course, Dinner", which is where Mealime filed it
+                // rather than anything about the dish.
+                let collections = RecipesStore.collections(of: recipe)
+                if !collections.isEmpty {
+                    LabeledContent("Collections", value: collections.joined(separator: ", "))
                 }
             }
 

@@ -147,7 +147,9 @@ final class RecipesStoreTests: XCTestCase {
         add("C", tags: ["Weeknights"])
         store.load()
 
-        XCTAssertEqual(store.tags.first?.name, "Weeknights")
+        // Lowercase, because the list of collections is folded now.
+        // DECISIONS.md: "Tags are flat and lowercase per section 5.1".
+        XCTAssertEqual(store.tags.first?.name, "weeknights")
         XCTAssertEqual(store.tags.first?.count, 3)
         XCTAssertEqual(store.tags.count, 2)
     }
@@ -314,5 +316,84 @@ final class RecipesStoreTests: XCTestCase {
         // It actually only feeds two, so cooking for four needs double.
         RecipeDetailStore(recipes: repository).setBaseServings(2, on: recipe)
         XCTAssertEqual(poundsFor(4), 4, accuracy: 0.001)
+    }
+
+    // MARK: - The collections list, culled
+
+    /// DECISIONS.md ruled on this and the import path never honoured it:
+    /// "Some folder names describe a status rather than a topic: Cooked
+    /// Recipes, Recipe Box, Saved. Those become the `cooked` flag or nothing
+    /// at all, never a tag." The live library carries "Saved Recipes" on 168
+    /// recipes, "Main Course" on 145, "Dinner" on 139 and "Recipes" on 43, so
+    /// the four commonest answers to how this household thinks about its
+    /// recipes were no answer at all.
+    func testAFolderThatSaysWhereItWasFiledIsNotACollection() {
+        add("A", tags: ["Saved Recipes", "Main Course", "Dinner", "Pastas"])
+        add("B", tags: ["Recipes", "Side Dish", "Pastas"])
+        store.load()
+
+        XCTAssertEqual(store.tags.map(\.name), ["pastas"],
+                       "the junk outnumbered the one real collection")
+    }
+
+    /// The other half of the same decision: "Filler words are dropped too, so
+    /// 'Easy Kid-Friendly Recipes' becomes 'kid friendly'". The library holds
+    /// both spellings, on 76 recipes and on 70, as two rows for one thing.
+    func testTwoSpellingsOfOneCollectionAreOneRow() {
+        add("A", tags: ["Kid-Friendly"])
+        add("B", tags: ["Easy Kid-Friendly Recipes"])
+        add("C", tags: ["kid friendly"])
+        store.load()
+
+        XCTAssertEqual(store.tags.map(\.name), ["kid friendly"])
+        XCTAssertEqual(store.tags.first?.count, 3)
+    }
+
+    /// "recipe" is a filler word, so stripping filler first turned
+    /// "Recipe Box" into "box" and it sailed past a deny-list that names it.
+    /// Recipe Box is one of exactly three names DECISIONS.md spells out.
+    func testAFolderNameIsCheckedBeforeFillerIsStripped() {
+        add("A", tags: ["Recipe Box", "Pastas"])
+        store.load()
+
+        XCTAssertEqual(store.tags.map(\.name), ["pastas"])
+    }
+
+    /// Filler around a real name still goes, which is the other half of the
+    /// same decision.
+    func testFillerAroundARealNameIsDropped() {
+        XCTAssertEqual(RecipesStore.collection(from: "Best Pasta Recipes"), "pasta")
+        XCTAssertNil(RecipesStore.collection(from: "!!!"))
+        XCTAssertNil(RecipesStore.collection(from: "Recipes"))
+    }
+
+    /// And a recipe wearing both spellings is one recipe, not two.
+    func testARecipeWearingBothSpellingsIsCountedOnce() {
+        add("A", tags: ["Kid-Friendly", "Easy Kid-Friendly Recipes"])
+        store.load()
+
+        XCTAssertEqual(store.tags.first?.count, 1)
+    }
+
+    /// The filter has to agree with the list it is built from, or tapping a
+    /// row empties the screen.
+    func testPickingACollectionFindsEverySpellingOfIt() {
+        add("A", tags: ["Kid-Friendly"])
+        add("B", tags: ["Easy Kid-Friendly Recipes"])
+        add("C", tags: ["Pastas"])
+        store.load()
+
+        store.selectedTags = ["kid friendly"]
+        XCTAssertEqual(store.visible.map(\.title).sorted(), ["A", "B"])
+    }
+
+    /// The shelves read `tags` directly and must not be folded away. The four
+    /// tier tags and the standby tag are the whole 6pm screen.
+    func testTheStandbyTagsAreUntouchedByTheCull() {
+        add("A", tags: ["standby", "assemble"])
+        store.load()
+
+        XCTAssertTrue(RecipesStore.isStandby(store.items[0]))
+        XCTAssertEqual(RecipesStore.tier(of: store.items[0]), "assemble")
     }
 }

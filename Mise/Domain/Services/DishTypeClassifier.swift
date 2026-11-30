@@ -245,11 +245,29 @@ enum DishTypeClassifier {
                 continue
             }
 
-            // Away from the title it takes more: either the name of the dish
-            // appears in the method, or two separate supporting signs do.
-            let bodyHits = rule.title.filter { bodyText.contains(" \(normalize($0)) ") }.count
-                + rule.supporting.filter { bodyText.contains(normalize($0)) }.count
-            if bodyHits >= 2, !found.contains(rule.type) {
+            // Away from the title it takes two separate signs, counted as
+            // distinct stretches of the method. Either list can supply them.
+            //
+            // The comment here used to offer a choice, "the name of the dish
+            // appears in the method, or two supporting signs do", which the
+            // code has never implemented: both arms always went through this
+            // same bar of two. It read as true only because the names that
+            // appear in both lists scored themselves twice, which is the bug
+            // below.
+            //
+            // "Separate" is the load bearing word and it used to be a lie.
+            // This was the count of matching entries in one list plus the
+            // count in the other, and the two lists overlap: "sheet pan" is
+            // in both. The supporting phrases are also tested as bare
+            // substrings, so "a rimmed baking sheet" matched both "rimmed
+            // baking sheet" and "baking sheet". Either way one phrase in the
+            // method scored two and cleared a bar meant to need two signs.
+            //
+            // The symptom was not subtle. One mention of an ordinary tray
+            // made a recipe a sheet pan dinner, and sheetPan came out the
+            // largest kind in a library of 357, ahead of pasta, in a library
+            // rescued from NYT Cooking and Mealime.
+            if Self.separateSigns(for: rule, in: bodyText) >= 2, !found.contains(rule.type) {
                 found.append(rule.type)
             }
         }
@@ -272,6 +290,67 @@ enum DishTypeClassifier {
             steps: recipe.steps.map(\.text),
             cookware: recipe.cookware
         )
+    }
+
+    /// How many separate places in the method speak for this rule.
+    ///
+    /// Longest phrase first, and a phrase landing inside a stretch already
+    /// counted does not count again, so an entry that appears in both lists,
+    /// or one that is a substring of another, is one sign rather than two.
+    ///
+    /// A phrase is still counted at most once however often it appears, which
+    /// is what the two `filter`s here did and is the right reading: a method
+    /// that says "baking sheet" twice has said one thing twice.
+    private static func separateSigns(for rule: Rule, in body: String) -> Int {
+        // The title words are matched whole and the supporting phrases as
+        // written, which is the distinction the two lists have always carried.
+        var phrases: [(needle: String, whole: Bool)] = []
+        var seen: Set<String> = []
+        for word in rule.title {
+            let text = normalize(word)
+            guard !text.isEmpty, seen.insert(text).inserted else { continue }
+            phrases.append((text, true))
+        }
+        for word in rule.supporting {
+            let text = normalize(word)
+            guard !text.isEmpty, seen.insert(text).inserted else { continue }
+            phrases.append((text, false))
+        }
+        // So that "rimmed baking sheet" claims the stretch before "baking
+        // sheet" can be counted for the same words.
+        phrases.sort { $0.needle.count > $1.needle.count }
+
+        var taken: [Range<String.Index>] = []
+        for phrase in phrases {
+            let needle = phrase.whole ? " \(phrase.needle) " : phrase.needle
+            var from = body.startIndex
+            while from < body.endIndex,
+                  let hit = body.range(of: needle, range: from..<body.endIndex) {
+                // The pads are separators, not part of the sign.
+                //
+                // `body` puts exactly one space between words, so two
+                // keywords standing next to each other produce padded ranges
+                // that share that single space. Comparing the padded ranges
+                // counted them as one sign: "red lentils chickpeas" lost
+                // beansAndLentils, and "a poached egg. Egg yolks" lost eggs,
+                // because normalize turns ". " into one space too. Both were
+                // two signs before this function existed and have to stay
+                // two.
+                let extent = phrase.whole
+                    ? body.index(after: hit.lowerBound)..<body.index(before: hit.upperBound)
+                    : hit
+                if !taken.contains(where: { $0.overlaps(extent) }) {
+                    taken.append(extent)
+                    break
+                }
+                // Past the START of this occurrence, not past its end: the
+                // trailing space of a rejected match is the leading pad the
+                // next occurrence needs, and stepping over it hides a free
+                // match that is sitting right there.
+                from = body.index(after: hit.lowerBound)
+            }
+        }
+        return taken.count
     }
 
     /// Lowercased, punctuation to spaces, so "sheet-pan" and "sheet pan" are
